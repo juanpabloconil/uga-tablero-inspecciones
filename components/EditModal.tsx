@@ -96,8 +96,10 @@ export const EditModal: React.FC<EditModalProps> = ({
         for (let i = 0; i < e.target.files.length; i++) {
             const file = e.target.files[i];
             
-            // Referencia a Storage: inspecciones/{ID}/{nombre_archivo}
-            const storageRef = ref(storage, `inspections/${inspectionId}/${file.name}`);
+            const attachmentId = Math.random().toString(36).substr(2, 9);
+            
+            // El ID en la ruta evita que un archivo pise a otro con el mismo nombre
+            const storageRef = ref(storage, `inspections/${inspectionId}/${attachmentId}-${file.name}`);
             
             // Subir archivo
             await uploadBytes(storageRef, file);
@@ -106,7 +108,7 @@ export const EditModal: React.FC<EditModalProps> = ({
             const url = await getDownloadURL(storageRef);
 
             newAttachments.push({
-                id: Math.random().toString(36).substr(2, 9),
+                id: attachmentId,
                 name: file.name,
                 size: file.size,
                 type: file.type || 'application/octet-stream',
@@ -191,7 +193,8 @@ export const EditModal: React.FC<EditModalProps> = ({
                   </span>
               )}
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-800">
+          {/* Bloqueado durante la subida: si se abre otra inspección, los archivos terminarían en ella */}
+          <button onClick={onClose} disabled={isUploading} aria-label="Cerrar" className="text-slate-500 hover:text-slate-800 disabled:opacity-40">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -474,6 +477,7 @@ export const EditModal: React.FC<EditModalProps> = ({
                 <Button 
                     variant="danger" 
                     onClick={() => onDelete(card.id)} 
+                    disabled={isUploading}
                     className="flex items-center gap-2 px-3 bg-red-100 text-red-700 border border-red-200 hover:bg-red-200"
                     title="Eliminar Planificación"
                 >
