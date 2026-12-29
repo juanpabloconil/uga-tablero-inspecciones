@@ -1,9 +1,10 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useState } from 'react';
+import { ChevronLeft, ChevronRight } from 'lucide-react';
 import { ViewProps, InspectionStatus } from '../../types';
 import { parseLocalDate } from '../../utils/dates';
 
 export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUser, typeColors }) => {
-  const currentYear = new Date().getFullYear();
+  const [year, setYear] = useState(() => new Date().getFullYear());
   const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
   // Posición en el año (0 a 1). Las columnas de los meses tienen el mismo ancho,
@@ -22,12 +23,9 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
     const sDate = parseLocalDate(start);
     const eDate = parseLocalDate(end);
     
-    // Si la tarea no toca este año, la ignoramos o la recortamos visualmente
-    if (eDate.getFullYear() < currentYear || sDate.getFullYear() > currentYear) return null;
-
     // Recortar fechas para que no se salgan del gráfico si cruzan años
-    const left = sDate.getFullYear() < currentYear ? 0 : getYearFraction(sDate);
-    const right = eDate.getFullYear() > currentYear ? 1 : getYearFraction(eDate, true);
+    const left = sDate.getFullYear() < year ? 0 : getYearFraction(sDate);
+    const right = eDate.getFullYear() > year ? 1 : getYearFraction(eDate, true);
 
     return {
       left: `${left * 100}%`,
@@ -46,17 +44,34 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
     }
   };
 
-  // Ordenar cronológicamente
-  const sortedInspections = useMemo(() => {
-      return [...inspections].sort((a,b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime());
-  }, [inspections]);
+  // Inspecciones que tocan el año elegido, en orden cronológico
+  const yearInspections = useMemo(() => {
+      return inspections
+          .filter(i => parseLocalDate(i.startDate).getFullYear() <= year && parseLocalDate(i.endDate).getFullYear() >= year)
+          .sort((a, b) => a.startDate.localeCompare(b.startDate));
+  }, [inspections, year]);
 
   return (
     <div className="flex flex-col h-full overflow-hidden p-6">
        <div className="flex items-center justify-between mb-4">
-        <div>
-            <h2 className="text-xl font-bold text-slate-800 uppercase tracking-tight">Cronograma Anual {currentYear}</h2>
-            <p className="text-sm text-slate-500 italic">Panorama completo de gestión</p>
+        <div className="flex items-center gap-4">
+            <div>
+                <h2 className="text-xl font-bold text-slate-800 uppercase tracking-tight">Cronograma Anual {year}</h2>
+                <p className="text-sm text-slate-500 italic">Panorama completo de gestión</p>
+            </div>
+            <div className="flex items-center bg-white border border-slate-200 rounded-md shadow-sm">
+                <button onClick={() => setYear(y => y - 1)} title="Año anterior" aria-label="Año anterior" className="p-1.5 hover:bg-slate-50 text-slate-500 hover:text-slate-700">
+                    <ChevronLeft className="w-4 h-4" />
+                </button>
+                <div className="w-px h-4 bg-slate-200"></div>
+                <button onClick={() => setYear(new Date().getFullYear())} className="px-3 py-1.5 text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-50">
+                    Hoy
+                </button>
+                <div className="w-px h-4 bg-slate-200"></div>
+                <button onClick={() => setYear(y => y + 1)} title="Año siguiente" aria-label="Año siguiente" className="p-1.5 hover:bg-slate-50 text-slate-500 hover:text-slate-700">
+                    <ChevronRight className="w-4 h-4" />
+                </button>
+            </div>
         </div>
         
         {/* Leyenda Simple */}
@@ -93,7 +108,7 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
             </div>
 
             {/* Línea de "HOY" */}
-            {today.getFullYear() === currentYear && (
+            {today.getFullYear() === year && (
                 <div 
                     className="absolute top-0 bottom-0 border-l-2 border-red-400 border-dashed z-20 opacity-50 pointer-events-none"
                     style={{ left: `calc(16rem + (100% - 16rem) * ${todayPosition})` }} // 16rem es el ancho del sidebar (w-64)
@@ -103,9 +118,8 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
                 </div>
             )}
 
-            {sortedInspections.map(card => {
+            {yearInspections.map(card => {
                 const pos = getPosition(card.startDate, card.endDate);
-                if (!pos) return null; // Fuera del rango anual
 
                 // Ajustamos el left para que sea relativo al contenedor derecho (que es flex-1)
                 // El sidebar tiene w-64 (16rem). El contenido empieza después.
@@ -148,9 +162,9 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
                 );
             })}
 
-            {sortedInspections.length === 0 && (
+            {yearInspections.length === 0 && (
                 <div className="p-8 text-center text-slate-400 italic">
-                    No hay inspecciones registradas para el año {currentYear}.
+                    No hay inspecciones registradas para el año {year}.
                 </div>
             )}
         </div>
