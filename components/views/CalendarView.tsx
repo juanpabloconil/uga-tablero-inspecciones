@@ -1,5 +1,6 @@
 import React, { useMemo, useState } from 'react';
-import { ViewProps } from '../../types';
+import { InspectionCard, ViewProps } from '../../types';
+import { formatDateRange } from '../../utils/dates';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
 
 export const CalendarView: React.FC<ViewProps> = ({ inspections, onEdit, currentUser, typeColors }) => {
@@ -20,10 +21,18 @@ export const CalendarView: React.FC<ViewProps> = ({ inspections, onEdit, current
   const blanks = Array.from({ length: firstDayOfWeek }, (_, i) => i);
   const trailingBlanks = Array.from({ length: (7 - (firstDayOfWeek + daysInMonth) % 7) % 7 }, (_, i) => i);
 
-  const getInspectionsForDay = (day: number) => {
-    const dateStr = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
-    return inspections.filter(i => i.startDate === dateStr);
-  };
+  // Mismo orden todos los días, para que una inspección larga se lea como una secuencia
+  const sortedInspections = useMemo(() => {
+    return [...inspections].sort((a, b) => a.startDate.localeCompare(b.startDate));
+  }, [inspections]);
+
+  const getDateStr = (day: number) =>
+    `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`;
+
+  // Una inspección ocupa todos los días entre inicio y fin. Si el fin falta o es
+  // anterior al inicio (datos viejos), se muestra solo el día de inicio.
+  const occursOn = (ins: InspectionCard, dateStr: string) =>
+    ins.startDate === dateStr || (ins.startDate < dateStr && dateStr <= ins.endDate);
 
   const nextMonth = () => {
     setCurrentDate(new Date(currentYear, currentMonth + 1, 1));
@@ -79,7 +88,8 @@ export const CalendarView: React.FC<ViewProps> = ({ inspections, onEdit, current
           ))}
           
           {days.map(day => {
-            const dayInspections = getInspectionsForDay(day);
+            const dateStr = getDateStr(day);
+            const dayInspections = sortedInspections.filter(i => occursOn(i, dateStr));
             const today = new Date();
             const isToday = day === today.getDate() && currentMonth === today.getMonth() && currentYear === today.getFullYear();
             
@@ -97,8 +107,8 @@ export const CalendarView: React.FC<ViewProps> = ({ inspections, onEdit, current
                       key={ins.id}
                       onClick={() => onEdit(ins)}
                       className="cursor-pointer text-[11px] px-1.5 py-1 rounded hover:ring-1 hover:ring-sky-400 truncate"
-                      title={ins.title}
-                      style={{ backgroundColor: `${typeColor}1f`, borderLeft: `3px solid ${typeColor}` }}
+                      title={`${ins.title} (${formatDateRange(ins.startDate, ins.endDate)})`}
+                      style={{ backgroundColor: `${typeColor}1f`, borderLeft: `3px solid ${ins.startDate === dateStr ? typeColor : 'transparent'}` }}
                     >
                       <div className="flex items-center gap-1">
                         <span className="truncate font-medium text-slate-700">{ins.title}</span>
