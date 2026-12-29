@@ -109,6 +109,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         return;
     }
 
+    const cleanTypes = typesConfig.map(t => ({ ...t, name: t.name.trim() }));
+    if (new Set(cleanTypes.map(t => t.name)).size !== cleanTypes.length) {
+        alert("No puede haber dos tipos de inspección con el mismo nombre.");
+        return;
+    }
+
     setErrors(newErrors);
 
     if (isValid) {
@@ -117,7 +123,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             adminEmail,
             validationEmail
         });
-        onSaveTypes(typesConfig);
+        onSaveTypes(cleanTypes);
         onClose();
     }
   };

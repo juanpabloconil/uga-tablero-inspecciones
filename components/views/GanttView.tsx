@@ -1,40 +1,37 @@
 import React, { useMemo } from 'react';
 import { ViewProps, InspectionStatus } from '../../types';
+import { parseLocalDate } from '../../utils/dates';
 
 export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUser, typeColors }) => {
   const currentYear = new Date().getFullYear();
   const months = ['Ene', 'Feb', 'Mar', 'Abr', 'May', 'Jun', 'Jul', 'Ago', 'Sep', 'Oct', 'Nov', 'Dic'];
 
-  // Helper: Obtener el día del año (0 - 365)
-  const getDayOfYear = (date: Date) => {
-    const start = new Date(date.getFullYear(), 0, 0);
-    const diff = date.getTime() - start.getTime();
-    const oneDay = 1000 * 60 * 60 * 24;
-    return Math.floor(diff / oneDay);
+  // Posición en el año (0 a 1). Las columnas de los meses tienen el mismo ancho,
+  // así que se calcula por mes y no por día del año.
+  const getYearFraction = (date: Date, endOfDay = false) => {
+    const daysInMonth = new Date(date.getFullYear(), date.getMonth() + 1, 0).getDate();
+    const day = endOfDay ? date.getDate() : date.getDate() - 1;
+    return (date.getMonth() + day / daysInMonth) / 12;
   };
 
   // Posición de la línea de "Hoy"
   const today = new Date();
-  const todayPosition = (getDayOfYear(today) / 365) * 100;
+  const todayPosition = getYearFraction(today);
 
   const getPosition = (start: string, end: string) => {
-    const sDate = new Date(start);
-    const eDate = new Date(end);
+    const sDate = parseLocalDate(start);
+    const eDate = parseLocalDate(end);
     
     // Si la tarea no toca este año, la ignoramos o la recortamos visualmente
     if (eDate.getFullYear() < currentYear || sDate.getFullYear() > currentYear) return null;
 
     // Recortar fechas para que no se salgan del gráfico si cruzan años
-    const effectiveStart = sDate.getFullYear() < currentYear ? new Date(currentYear, 0, 1) : sDate;
-    const effectiveEnd = eDate.getFullYear() > currentYear ? new Date(currentYear, 11, 31) : eDate;
-
-    const startDay = getDayOfYear(effectiveStart);
-    const endDay = getDayOfYear(effectiveEnd);
-    const durationDays = Math.max(1, endDay - startDay);
+    const left = sDate.getFullYear() < currentYear ? 0 : getYearFraction(sDate);
+    const right = eDate.getFullYear() > currentYear ? 1 : getYearFraction(eDate, true);
 
     return {
-      left: `${(startDay / 365) * 100}%`,
-      width: `${(durationDays / 365) * 100}%`
+      left: `${left * 100}%`,
+      width: `${Math.max(0, right - left) * 100}%`
     };
   };
 
@@ -99,7 +96,7 @@ export const GanttView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
             {today.getFullYear() === currentYear && (
                 <div 
                     className="absolute top-0 bottom-0 border-l-2 border-red-400 border-dashed z-20 opacity-50 pointer-events-none"
-                    style={{ left: `calc(16rem + ${todayPosition}%)` }} // 16rem es el ancho del sidebar (w-64)
+                    style={{ left: `calc(16rem + (100% - 16rem) * ${todayPosition})` }} // 16rem es el ancho del sidebar (w-64)
                     title="Hoy"
                 >
                     <div className="text-[9px] bg-red-100 text-red-600 px-1 rounded absolute -top-0 -left-6 font-bold">HOY</div>

@@ -1,6 +1,7 @@
 import { InspectionCard, InspectionType, InspectionStatus, InspectionTypeConfig, User, UserRole, UserStatus, ProjectConfig } from '../types';
 import { db, isFirebaseConfigured } from './firebase';
-import { collection, getDocs, doc, setDoc, writeBatch, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { todayISO } from '../utils/dates';
+import { collection, getDocs, doc, setDoc, writeBatch, getDoc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
 
 // CLAVES Y CONSTANTES
 const STORAGE_KEY = 'uga_inspections_data';
@@ -24,8 +25,8 @@ const SEED_DATA: InspectionCard[] = [
     type: InspectionType.HIDRICA,
     context: 'Proyecto PSJ',
     subContext: 'Valle de Lixiviación',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: todayISO(),
     status: InspectionStatus.REALIZADA,
     participants: 'UGA, Irrigación',
     observations: 'Caudal normal, turbidez baja.',
@@ -52,6 +53,12 @@ const SEED_PROJECTS: ProjectConfig[] = [
     { name: 'Proyecto PSJ', members: [] }, // members vacio = accesible por todos (o logica legacy)
     { name: 'Distrito MDMO', members: [] }
 ];
+
+// Renombres de tipos: nombre anterior -> nombre nuevo
+export type TypeRenames = Record<string, string>;
+
+// Firestore admite hasta 500 escrituras por batch
+const MAX_BATCH_WRITES = 500;
 
 const DEFAULT_SETTINGS = {
     adminName: 'Director UGA',
@@ -109,7 +116,11 @@ const LocalStorageService = {
         if (!stored) return SEED_TYPES;
         return JSON.parse(stored);
     },
-    saveTypes: async (types: InspectionTypeConfig[]) => {
+    saveTypes: async (types: InspectionTypeConfig[], renames: TypeRenames = {}) => {
+        const cards: InspectionCard[] = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(
+            cards.map(c => ({ ...c, type: renames[c.type] ?? c.type }))
+        ));
         localStorage.setItem(TYPES_KEY, JSON.stringify(types));
     },
     // --- PROJECTS (Gestión de Pestañas) ---
@@ -228,11 +239,34 @@ const FirebaseService = {
         }
     },
 
-    saveTypes: async (types: InspectionTypeConfig[]) => {
+    saveTypes: async (types: InspectionTypeConfig[], renames: TypeRenames = {}) => {
         if (!db) return;
         try {
-            const docRef = doc(db, COLLECTION_CONFIG, DOC_TYPES);
-            await setDoc(docRef, { types }, { merge: true });
+            // Buscamos todas las tarjetas afectadas antes de escribir, para que
+            // un intercambio de nombres (A -> B y B -> A) no las mezcle.
+            const inspectionsRef = collection(db, COLLECTION_INSPECTIONS);
+            const affected = (await Promise.all(
+                Object.entries(renames).map(async ([oldName, newName]) => {
+                    const snap = await getDocs(query(inspectionsRef, where('type', '==', oldName)));
+                    return snap.docs.map(d => ({ ref: d.ref, newName }));
+                })
+            )).flat();
+
+            // Solo se toca el campo `type`, para no pisar ediciones de otros usuarios.
+            // La configuración va en el primer batch, junto con las tarjetas.
+            let batch = writeBatch(db);
+            batch.set(doc(db, COLLECTION_CONFIG, DOC_TYPES), { types }, { merge: true });
+            let writes = 1;
+            for (const { ref, newName } of affected) {
+                if (writes === MAX_BATCH_WRITES) {
+                    await batch.commit();
+                    batch = writeBatch(db);
+                    writes = 0;
+                }
+                batch.update(ref, { type: newName });
+                writes++;
+            }
+            await batch.commit();
         } catch (e) {
             console.error("Error guardando tipos:", e);
             throw e;

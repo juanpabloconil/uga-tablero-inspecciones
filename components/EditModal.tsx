@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import { X, Lock, MapPin, Paperclip, File, Trash2, Download, History, User, Search, Loader2 } from 'lucide-react';
 import { getLocationLink } from '../services/geminiService';
 import { storage } from '../services/firebase';
+import { todayISO } from '../utils/dates';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 interface EditModalProps {
@@ -34,9 +35,11 @@ export const EditModal: React.FC<EditModalProps> = ({
   const [formData, setFormData] = useState<Partial<InspectionCard>>({});
   const [isLocating, setIsLocating] = useState(false);
   const [isUploading, setIsUploading] = useState(false); // Estado para el spinner de carga
+  const [formError, setFormError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setFormError('');
     if (card) {
       setFormData(card);
     } else {
@@ -47,8 +50,8 @@ export const EditModal: React.FC<EditModalProps> = ({
         type: defaultType,
         context: defaultContext,
         status: InspectionStatus.PLANIFICADA,
-        startDate: new Date().toISOString().split('T')[0],
-        endDate: new Date().toISOString().split('T')[0],
+        startDate: todayISO(),
+        endDate: todayISO(),
         participants: '',
         observations: '',
         additionalNotes: '',
@@ -65,6 +68,7 @@ export const EditModal: React.FC<EditModalProps> = ({
 
   const handleChange = (field: keyof InspectionCard, value: any) => {
     if (readOnly) return;
+    setFormError('');
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
@@ -154,10 +158,23 @@ export const EditModal: React.FC<EditModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    if (formData.title && formData.startDate) {
-      onSave(formData as InspectionCard);
-      onClose();
+
+    const title = formData.title?.trim();
+    if (!title) {
+      setFormError('Ingrese un título para la inspección.');
+      return;
     }
+    if (!formData.startDate || !formData.endDate) {
+      setFormError('Ingrese las fechas de inicio y de fin.');
+      return;
+    }
+    if (formData.endDate < formData.startDate) {
+      setFormError('La fecha de fin no puede ser anterior a la de inicio.');
+      return;
+    }
+
+    onSave({ ...formData, title } as InspectionCard);
+    onClose();
   };
 
   return (
@@ -446,6 +463,10 @@ export const EditModal: React.FC<EditModalProps> = ({
             )}
           </fieldset>
         </form>
+
+        {formError && (
+            <p role="alert" className="px-4 py-2 text-sm text-red-700 bg-red-50 border-t border-red-200">{formError}</p>
+        )}
 
         <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
           <div>

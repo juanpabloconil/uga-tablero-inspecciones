@@ -22,7 +22,7 @@ import { RequestAccessModal, AdminAccessModal } from './components/AccessModals'
 import { SettingsModal } from './components/SettingsModal';
 import { ProjectAccessModal } from './components/ProjectAccessModal';
 import { Button } from './components/ui/Button';
-import { StorageService } from './services/storage'; 
+import { StorageService, TypeRenames } from './services/storage'; 
 import { auth, provider, isFirebaseConfigured } from './services/firebase';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 
@@ -263,24 +263,20 @@ export default function App() {
   const handleSaveCard = async (card: InspectionCard) => {
     if (!canEditGlobal || !currentUser) return;
     
-    const isNew = !card.id;
+    // No alcanza con mirar card.id: al adjuntar archivos, una inspección nueva ya trae ID.
+    const oldCard = inspections.find(c => c.id === card.id);
+    const isNew = !oldCard;
     let finalCard = { ...card };
 
-    if (!isNew) {
-        const oldCard = inspections.find(c => c.id === card.id);
-        if (oldCard) {
-            const historyUpdates: LogEntry[] = [];
-            if (historyUpdates.length === 0) {
-                 historyUpdates.push({
-                    date: new Date().toISOString(),
-                    user: currentUser.name,
-                    action: 'Editó la inspección'
-                });
-            }
-            finalCard.history = [...historyUpdates, ...oldCard.history];
-        }
+    if (oldCard) {
+        const historyEntry: LogEntry = {
+            date: new Date().toISOString(),
+            user: currentUser.name,
+            action: 'Editó la inspección'
+        };
+        finalCard.history = [historyEntry, ...oldCard.history];
     } else {
-        finalCard.id = Math.random().toString(36).substr(2, 9);
+        finalCard.id = card.id || Math.random().toString(36).substr(2, 9);
         finalCard.createdBy = currentUser.email;
         finalCard.history = [
             { 
@@ -424,8 +420,20 @@ export default function App() {
   };
 
   const handleSaveTypes = async (newTypes: InspectionTypeConfig[]) => {
-      setInspectionTypes(newTypes);
-      await StorageService.saveTypes(newTypes);
+      const renames: TypeRenames = {};
+      inspectionTypes.forEach(oldType => {
+          const newType = newTypes.find(t => t.id === oldType.id);
+          if (newType && newType.name !== oldType.name) renames[oldType.name] = newType.name;
+      });
+
+      try {
+          await StorageService.saveTypes(newTypes, renames);
+          setInspectionTypes(newTypes);
+          setInspections(prev => prev.map(c => renames[c.type] ? { ...c, type: renames[c.type] } : c));
+      } catch (e) {
+          console.error("Error saving types:", e);
+          alert("Error al guardar los tipos de inspección.");
+      }
   };
 
   const handleSaveSettings = async (newSettings: any) => {
