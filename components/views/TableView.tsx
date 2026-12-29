@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { ViewProps, InspectionStatus } from '../../types';
 import { StatusBadge, TypeBadge } from '../ui/Badge';
+import { formatDateRange } from '../../utils/dates';
 import { Edit2, Eye, Filter, X, MapPin } from 'lucide-react';
 
 export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUser, readOnly, typeColors }) => {
@@ -43,14 +44,14 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
   return (
     <div className="flex-1 overflow-hidden flex flex-col h-full bg-slate-50/50">
       {/* Filter Bar */}
-      <div className="px-6 py-4 bg-white border-b border-slate-200 flex flex-wrap gap-4 items-end shadow-sm z-10">
-        <div className="flex items-center gap-2 text-slate-500 mb-1.5 mr-2">
+      <div className="px-4 sm:px-6 py-3 bg-white border-y border-slate-200 flex flex-wrap gap-3 items-end z-10">
+        <div className="hidden sm:flex items-center gap-2 text-slate-500 mb-2 mr-2">
             <Filter className="w-4 h-4" />
             <span className="text-xs font-bold uppercase tracking-wider">Filtros</span>
         </div>
         
         <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Estado</label>
+            <label className="text-xs font-medium text-slate-500">Estado</label>
             <select 
                 className="border border-slate-300 rounded-md text-sm px-2 py-1.5 bg-white focus:ring-2 focus:ring-blue-100 outline-none text-slate-700 min-w-[140px]"
                 value={statusFilter}
@@ -64,7 +65,7 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
         </div>
 
         <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Tipo</label>
+            <label className="text-xs font-medium text-slate-500">Tipo</label>
             <select 
                 className="border border-slate-300 rounded-md text-sm px-2 py-1.5 bg-white focus:ring-2 focus:ring-blue-100 outline-none text-slate-700 min-w-[140px]"
                 value={typeFilter}
@@ -78,7 +79,7 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
         </div>
 
             <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Desde</label>
+            <label className="text-xs font-medium text-slate-500">Desde</label>
             <input 
                 type="date"
                 className="border border-slate-300 rounded-md text-sm px-2 py-1.5 bg-white focus:ring-2 focus:ring-blue-100 outline-none text-slate-700"
@@ -88,7 +89,7 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
         </div>
 
         <div className="flex flex-col gap-1">
-            <label className="text-[10px] font-bold text-slate-400 uppercase">Hasta</label>
+            <label className="text-xs font-medium text-slate-500">Hasta</label>
             <input 
                 type="date"
                 className="border border-slate-300 rounded-md text-sm px-2 py-1.5 bg-white focus:ring-2 focus:ring-blue-100 outline-none text-slate-700"
@@ -107,7 +108,7 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
         )}
       </div>
 
-      <div className="flex-1 overflow-auto p-6">
+      <div className="flex-1 overflow-auto p-4 sm:p-6">
         <div className="inline-block min-w-full align-middle border border-slate-200 rounded-lg overflow-hidden bg-white shadow-sm">
           <table className="min-w-full divide-y divide-slate-200">
             <thead className="bg-slate-50 sticky top-0 z-10">
@@ -133,7 +134,7 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
 
                     return (
                     <tr key={card.id} className="hover:bg-slate-50 transition-colors">
-                        <td className="px-6 py-4 whitespace-nowrap">
+                        <td className="px-6 py-3 whitespace-nowrap">
                         <div className="flex flex-col">
                             <div className="flex items-center gap-2">
                                 <span className="text-sm font-medium text-slate-900">{card.title}</span>
@@ -153,24 +154,21 @@ export const TableView: React.FC<ViewProps> = ({ inspections, onEdit, currentUse
                             <span className="text-xs text-slate-500">{card.subContext || card.context}</span>
                         </div>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
+                        <td className="px-6 py-3 whitespace-nowrap">
                         <TypeBadge type={card.type} colorCode={typeColors[card.type]} />
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
+                        <td className="px-6 py-3 whitespace-nowrap">
                         <StatusBadge status={card.status} />
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
-                        <div className="text-xs text-slate-700">
-                            <p>In: {card.startDate}</p>
-                            <p className="text-slate-400">Fin: {card.endDate}</p>
-                        </div>
+                        <td className="px-6 py-3 whitespace-nowrap">
+                        <span className="text-xs text-slate-700">{formatDateRange(card.startDate, card.endDate)}</span>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap">
+                        <td className="px-6 py-3 whitespace-nowrap">
                         <div className="text-xs text-slate-500 max-w-xs truncate" title={card.participants}>
                             {card.participants || '-'}
                         </div>
                         </td>
-                        <td className="px-6 py-4 whitespace-nowrap text-right text-sm font-medium">
+                        <td className="px-6 py-3 whitespace-nowrap text-right text-sm font-medium">
                         <button 
                             onClick={() => onEdit(card)}
                             className={`transition-colors ${showEditButton ? 'text-slate-400 hover:text-blue-600' : 'text-slate-300 hover:text-slate-500'}`}

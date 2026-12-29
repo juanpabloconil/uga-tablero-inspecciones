@@ -1,6 +1,8 @@
 import React, { useState } from 'react';
 import { InspectionCard, InspectionStatus, ViewProps } from '../../types';
-import { StatusBadge, TypeBadge } from '../ui/Badge';
+import { TypeBadge } from '../ui/Badge';
+import { STATUS_STYLES } from '../../utils/status';
+import { formatDateRange } from '../../utils/dates';
 import { Calendar, Users, FileText, Lock, MapPin } from 'lucide-react';
 
 export const KanbanView: React.FC<ViewProps> = ({ inspections, onUpdateStatus, onEdit, readOnly, currentUser, typeColors }) => {
@@ -39,24 +41,28 @@ export const KanbanView: React.FC<ViewProps> = ({ inspections, onUpdateStatus, o
   };
 
   return (
-    <div className="flex flex-1 overflow-x-auto gap-4 p-4 h-full">
+    <div className="flex flex-1 overflow-x-auto gap-4 px-4 sm:px-6 pb-4 pt-1 h-full">
       {columns.map((status) => (
         <div 
           key={status}
-          className="flex-shrink-0 w-80 flex flex-col bg-slate-100/50 rounded-lg border border-slate-200 h-full max-h-full"
+          className="flex-1 min-w-[17rem] flex flex-col bg-slate-100/70 rounded-lg border border-slate-200 h-full max-h-full overflow-hidden"
           onDragOver={handleDragOver}
           onDrop={(e) => handleDrop(e, status)}
         >
           {/* Column Header */}
-          <div className="p-3 border-b border-slate-200 bg-slate-50 rounded-t-lg flex justify-between items-center sticky top-0 z-10">
-            <h3 className="text-xs font-bold text-slate-500 uppercase tracking-wider">{status}</h3>
-            <span className="bg-slate-200 text-slate-600 text-xs px-2 py-0.5 rounded-full">
+          <div className={`h-1 flex-shrink-0 ${STATUS_STYLES[status].solid}`} />
+          <div className="px-3 py-2.5 flex justify-between items-center">
+            <h3 className="text-sm font-semibold text-slate-700">{STATUS_STYLES[status].label}</h3>
+            <span className="bg-white border border-slate-200 text-slate-600 text-xs font-medium px-2 py-0.5 rounded-full">
               {inspections.filter(i => i.status === status).length}
             </span>
           </div>
 
           {/* Cards Container */}
-          <div className="flex-1 overflow-y-auto p-2 space-y-2">
+          <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-2">
+            {!inspections.some(i => i.status === status) && (
+                <p className="text-xs text-slate-400 text-center py-6 border border-dashed border-slate-300 rounded-lg">Sin inspecciones</p>
+            )}
             {inspections
               .filter((i) => i.status === status)
               .sort((a, b) => new Date(a.startDate).getTime() - new Date(b.startDate).getTime()) // ORDENAMIENTO POR FECHA ASCENDENTE
@@ -70,7 +76,7 @@ export const KanbanView: React.FC<ViewProps> = ({ inspections, onUpdateStatus, o
                     onDragStart={(e) => handleDragStart(e, card)}
                     onClick={() => onEdit(card)}
                     className={`
-                        group bg-white p-3 rounded border shadow-sm transition-all
+                        group bg-white p-3 rounded-lg border shadow-sm transition-all
                         ${readOnly 
                             ? 'cursor-pointer hover:bg-slate-50 border-slate-200' 
                             : (canEditAny 
@@ -91,14 +97,14 @@ export const KanbanView: React.FC<ViewProps> = ({ inspections, onUpdateStatus, o
                                         target="_blank"
                                         rel="noreferrer"
                                         onClick={e => e.stopPropagation()}
-                                        className="text-[10px] text-blue-500 font-mono truncate max-w-[100px] hover:underline flex items-center gap-1"
+                                        className="text-[11px] text-blue-600 truncate max-w-[120px] hover:underline flex items-center gap-1"
                                         title={`Ver ${card.subContext} en mapa`}
                                     >
                                         <MapPin className="w-3 h-3" />
                                         {card.subContext}
                                     </a>
                                 ) : (
-                                    <span className="text-[10px] text-slate-400 font-mono truncate max-w-[80px]" title={card.subContext}>
+                                    <span className="text-[11px] text-slate-500 truncate max-w-[120px]" title={card.subContext}>
                                         {card.subContext}
                                     </span>
                                 )
@@ -116,7 +122,7 @@ export const KanbanView: React.FC<ViewProps> = ({ inspections, onUpdateStatus, o
                     <div className="space-y-1.5">
                         <div className="flex items-center text-xs text-slate-500">
                         <Calendar className="w-3 h-3 mr-1.5 opacity-70" />
-                        <span>{card.startDate}</span>
+                        <span>{formatDateRange(card.startDate, card.endDate)}</span>
                         </div>
                         {card.participants && (
                             <div className="flex items-center text-xs text-slate-500">

@@ -22,6 +22,7 @@ import { RequestAccessModal, AdminAccessModal } from './components/AccessModals'
 import { SettingsModal } from './components/SettingsModal';
 import { ProjectAccessModal } from './components/ProjectAccessModal';
 import { Button } from './components/ui/Button';
+import { STATUS_STYLES } from './utils/status';
 import { StorageService, TypeRenames } from './services/storage'; 
 import { auth, provider, isFirebaseConfigured } from './services/firebase';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
@@ -42,6 +43,13 @@ import {
   Users,
   Trash2
 } from 'lucide-react';
+
+const VIEW_OPTIONS: { mode: ViewMode; label: string; Icon: typeof LayoutGrid }[] = [
+  { mode: 'KANBAN', label: 'Tablero', Icon: LayoutGrid },
+  { mode: 'CALENDAR', label: 'Calendario', Icon: CalendarIcon },
+  { mode: 'GANTT', label: 'Cronograma', Icon: Clock },
+  { mode: 'TABLE', label: 'Tabla', Icon: List },
+];
 
 export default function App() {
   // --- AUTH STATE ---
@@ -509,22 +517,23 @@ export default function App() {
           </div>
       )}
       {/* HEADER */}
-      <header className="bg-white border-b border-sky-100 h-16 flex items-center justify-between px-6 shadow-sm z-20">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-sky-900 rounded flex items-center justify-center text-white font-bold">
+      <header className="bg-white border-b border-sky-100 h-16 flex-shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 z-20">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 flex-shrink-0 bg-sky-900 rounded-lg flex items-center justify-center text-white text-xs font-bold tracking-wide">
             {systemSettings.orgName.substring(0,3)}
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-slate-900 leading-none">Gestión de Inspecciones</h1>
-            <p className="text-[10px] text-slate-500 uppercase tracking-wide">Unidad de Gestión Ambiental</p>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">Gestión de Inspecciones</h1>
+            <p className="hidden sm:block text-xs text-slate-500">Unidad de Gestión Ambiental</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1 sm:gap-3 flex-shrink-0">
             {canManage && (
               <button 
                 onClick={() => setIsAdminAccessModalOpen(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 shadow-sm transition-all hover:shadow-md"
+                className="border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 px-2.5 sm:px-3 h-9 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
+                title="Compartir"
               >
                 <Share2 className="w-4 h-4" />
                 <span className="hidden sm:inline">Compartir</span>
@@ -551,7 +560,7 @@ export default function App() {
       </header>
 
       {/* SUB-HEADER / TABS & CONTROLS */}
-      <div className="bg-white/80 backdrop-blur-sm border-b border-sky-100 px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm z-10 sticky top-0">
+      <div className="bg-white/80 backdrop-blur-sm border-b border-sky-100 px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 z-10">
         <div className="flex items-center gap-2 overflow-hidden flex-1">
             <div className="flex items-center gap-1 p-1 bg-sky-100/50 rounded-lg overflow-x-auto max-w-full">
             {visibleProjects.map(project => (
@@ -598,19 +607,25 @@ export default function App() {
             )}
         </div>
 
-        <div className="flex items-center gap-3 self-end md:self-auto flex-shrink-0">
-          <div className="flex items-center border border-sky-200 rounded-md overflow-hidden bg-white">
-            <button onClick={() => setViewMode('KANBAN')} className={`p-2 hover:bg-sky-50 ${viewMode === 'KANBAN' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><LayoutGrid className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('CALENDAR')} className={`p-2 hover:bg-sky-50 ${viewMode === 'CALENDAR' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><CalendarIcon className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('GANTT')} className={`p-2 hover:bg-sky-50 ${viewMode === 'GANTT' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><Clock className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('TABLE')} className={`p-2 hover:bg-sky-50 ${viewMode === 'TABLE' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><List className="w-4 h-4" /></button>
+        <div className="flex items-center gap-3 justify-between md:justify-end flex-shrink-0">
+          <div className="flex items-center gap-0.5 p-0.5 border border-sky-200 rounded-md bg-white">
+            {VIEW_OPTIONS.map(({ mode, label, Icon }) => (
+                <button
+                    key={mode}
+                    onClick={() => setViewMode(mode)}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={viewMode === mode}
+                    className={`h-8 px-2.5 rounded flex items-center gap-1.5 text-xs font-medium transition-colors ${viewMode === mode ? 'bg-sky-100 text-sky-900' : 'text-slate-500 hover:bg-sky-50 hover:text-slate-700'}`}
+                >
+                    <Icon className="w-4 h-4" />
+                    <span className="hidden xl:inline">{label}</span>
+                </button>
+            ))}
           </div>
 
           {canEditGlobal && canSeeActiveProject && (
-            <Button onClick={openNewModal} size="sm" className="gap-2 bg-sky-800 hover:bg-sky-700">
+            <Button onClick={openNewModal} size="sm" className="gap-2 h-9 whitespace-nowrap">
                 <Plus className="w-4 h-4" />
                 Nueva Planificación
             </Button>
@@ -619,24 +634,19 @@ export default function App() {
       </div>
 
       {/* STATS BAR */}
-      <div className="px-6 py-2 bg-sky-50/50 border-b border-sky-100 flex gap-6 text-xs text-slate-500 overflow-x-auto">
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            Total Inspecciones: <span className="font-bold text-slate-700">{filteredInspections.length}</span>
+      <div className="px-4 sm:px-6 py-2.5 flex-shrink-0 flex items-center gap-2 text-xs text-slate-600 overflow-x-auto">
+        <div className="flex items-center gap-1.5 whitespace-nowrap pr-2">
+            <ClipboardCheck className="w-4 h-4 text-sky-700" />
+            <span className="font-bold text-slate-800">{filteredInspections.length}</span>
+            {filteredInspections.length === 1 ? 'inspección' : 'inspecciones'}
         </div>
-        <div className="w-px h-4 bg-sky-300/30"></div>
-        <div className="whitespace-nowrap">
-            Planificadas: <span className="font-bold text-blue-600">{filteredInspections.filter(i => i.status === InspectionStatus.PLANIFICADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Realizadas: <span className="font-bold text-emerald-600">{filteredInspections.filter(i => i.status === InspectionStatus.REALIZADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Observadas: <span className="font-bold text-red-600">{filteredInspections.filter(i => i.status === InspectionStatus.OBSERVADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Finalizadas: <span className="font-bold text-purple-600">{filteredInspections.filter(i => i.status === InspectionStatus.FINALIZADA).length}</span>
-        </div>
+        {Object.values(InspectionStatus).map(status => (
+            <div key={status} className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200">
+                <span className={`w-2 h-2 rounded-full ${STATUS_STYLES[status].solid}`} />
+                {STATUS_STYLES[status].plural}
+                <span className="font-bold text-slate-800">{filteredInspections.filter(i => i.status === status).length}</span>
+            </div>
+        ))}
       </div>
 
       {/* MAIN CONTENT AREA */}
