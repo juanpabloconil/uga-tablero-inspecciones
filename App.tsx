@@ -186,26 +186,21 @@ export default function App() {
       // ADMIN/OWNER ve todo
       if (currentUser.role === 'OWNER') return projects;
 
-      // Otros ven solo si son miembros explícitos
-      return projects.filter(p => {
-          // Backward compatibility: si members no existe o vacio, ¿que hacemos?
-          // Asumamos que si members existe, se respeta. Si no, quizas es público (legacy).
-          // Pero para ser estrictos con la nueva feature:
-          if (!p.members || p.members.length === 0) return true; // Legacy: Visible para todos si no hay restricciones
-          return p.members.includes(currentUser.id);
-      });
-
+      // El resto ve solo los proyectos donde es miembro.
+      // Un proyecto sin miembros queda visible únicamente para administradores.
+      return projects.filter(p => p.members?.includes(currentUser.id));
   }, [projects, currentUser]);
+
+  const canSeeActiveProject = visibleProjects.some(p => p.name === activeTab);
 
   // Efecto de seguridad: Si el usuario pierde acceso al tab activo, moverlo
   useEffect(() => {
       if (visibleProjects.length > 0) {
-          const canSeeActive = visibleProjects.some(p => p.name === activeTab);
-          if (!canSeeActive) {
+          if (!canSeeActiveProject) {
               setActiveTab(visibleProjects[0].name);
           }
       }
-  }, [visibleProjects, activeTab]);
+  }, [visibleProjects, canSeeActiveProject]);
 
 
   // --- ACTIONS ---
@@ -228,8 +223,9 @@ export default function App() {
   };
 
   const filteredInspections = useMemo(() => {
+    if (!canSeeActiveProject) return [];
     return inspections.filter(i => i.context === activeTab);
-  }, [inspections, activeTab]);
+  }, [inspections, activeTab, canSeeActiveProject]);
 
   const handleUpdateStatus = async (id: string, newStatus: InspectionStatus) => {
     if (!canEditGlobal || !currentUser) return;
@@ -613,7 +609,7 @@ export default function App() {
             <button onClick={() => setViewMode('TABLE')} className={`p-2 hover:bg-sky-50 ${viewMode === 'TABLE' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><List className="w-4 h-4" /></button>
           </div>
 
-          {canEditGlobal && (
+          {canEditGlobal && canSeeActiveProject && (
             <Button onClick={openNewModal} size="sm" className="gap-2 bg-sky-800 hover:bg-sky-700">
                 <Plus className="w-4 h-4" />
                 Nueva Planificación
@@ -653,8 +649,14 @@ export default function App() {
         ) : filteredInspections.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-400">
             <FolderOpen className="w-12 h-12 mb-3 opacity-20" />
-            <p className="text-sm font-medium">No hay planificaciones en {activeTab}</p>
-            {canEditGlobal && (
+            <p className="text-sm font-medium">
+                {canSeeActiveProject
+                    ? `No hay planificaciones en ${activeTab}`
+                    : canManage
+                        ? 'Todavía no hay proyectos. Cree uno con el botón +.'
+                        : 'No tiene proyectos asignados. Solicite acceso al administrador.'}
+            </p>
+            {canEditGlobal && canSeeActiveProject && (
                 <Button variant="ghost" onClick={openNewModal} className="mt-2 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50">
                     Crear primera inspección
                 </Button>
@@ -714,7 +716,7 @@ export default function App() {
         canDelete={canManage}
         card={editingCard}
         defaultContext={activeTab}
-        projects={projects.map(p => p.name)}
+        projects={visibleProjects.map(p => p.name)}
         readOnly={isModalReadOnly}
         inspectionTypes={inspectionTypes} 
       />

@@ -50,7 +50,7 @@ const SEED_TYPES: InspectionTypeConfig[] = [
 
 // Semilla actualizada a Objetos
 const SEED_PROJECTS: ProjectConfig[] = [
-    { name: 'Proyecto PSJ', members: [] }, // members vacio = accesible por todos (o logica legacy)
+    { name: 'Proyecto PSJ', members: [] }, // members vacío = visible solo para administradores
     { name: 'Distrito MDMO', members: [] }
 ];
 

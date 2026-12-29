@@ -85,7 +85,7 @@ export const ProjectAccessModal: React.FC<ProjectAccessModalProps> = ({
         <div className="p-4 bg-blue-50/50 border-b border-blue-100">
             <p className="text-xs text-blue-700 flex items-start gap-2">
                 <Shield className="w-4 h-4 shrink-0 mt-0.5" />
-                Los administradores (OWNER) tienen acceso total a todos los proyectos automáticamente. Seleccione qué otros usuarios pueden ver y participar en este proyecto.
+                Los administradores (OWNER) tienen acceso total a todos los proyectos automáticamente. Seleccione qué otros usuarios pueden ver y participar en este proyecto. Si no selecciona ninguno, solo lo verán los administradores.
             </p>
         </div>
 
