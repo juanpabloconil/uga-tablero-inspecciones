@@ -23,6 +23,7 @@ import { SettingsModal } from './components/SettingsModal';
 import { ProjectAccessModal } from './components/ProjectAccessModal';
 import { Button } from './components/ui/Button';
 import { STATUS_STYLES } from './utils/status';
+import { getVisibleProjects } from './utils/projects';
 import { StorageService, TypeRenames } from './services/storage'; 
 import { auth, provider, isFirebaseConfigured } from './services/firebase';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
@@ -100,6 +101,7 @@ export default function App() {
   // DATA STATE
   const [inspections, setInspections] = useState<InspectionCard[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [editingCard, setEditingCard] = useState<InspectionCard | null>(null);
 
   // Computed Permissions
@@ -147,17 +149,12 @@ export default function App() {
     const loadData = async () => {
         setIsLoadingData(true);
         try {
-            // @ts-ignore
-            const [data, types, settings, loadedProjects] = await Promise.all([
-                StorageService.getInspections(),
+            const [types, settings, loadedProjects] = await Promise.all([
                 StorageService.getTypes(),
-                // @ts-ignore
                 StorageService.getSettings(),
-                // @ts-ignore
-                StorageService.getProjects()
+                StorageService.getProjects(currentUser)
             ]);
             
-            setInspections(data);
             setInspectionTypes(types);
             
             if (settings) {
@@ -165,8 +162,8 @@ export default function App() {
                 setSystemSettings(settings);
             }
 
-            if (loadedProjects && Array.isArray(loadedProjects) && loadedProjects.length > 0) {
-                setProjects(loadedProjects);
+            setProjects(loadedProjects);
+            if (loadedProjects.length > 0) {
                 
                 // Si la pestaña actual no existe en la lista cargada (por nombre), cambiar a la primera
                 const activeExists = loadedProjects.some((p: ProjectConfig) => p.name === activeTab);
@@ -176,8 +173,11 @@ export default function App() {
                     setActiveTab(loadedProjects[0].name);
                 }
             }
+
+            setInspections(await StorageService.getInspections(currentUser, loadedProjects));
         } catch (error) {
             console.error("Error loading data:", error);
+            setLoadFailed(true);
         } finally {
             setIsLoadingData(false);
         }
@@ -189,14 +189,7 @@ export default function App() {
   // --- COMPUTED: VISIBLE PROJECTS ---
   // Filtramos qué proyectos puede ver el usuario actual
   const visibleProjects = useMemo(() => {
-      if (!currentUser) return [];
-      
-      // ADMIN/OWNER ve todo
-      if (currentUser.role === 'OWNER') return projects;
-
-      // El resto ve solo los proyectos donde es miembro.
-      // Un proyecto sin miembros queda visible únicamente para administradores.
-      return projects.filter(p => p.members?.includes(currentUser.id));
+      return currentUser ? getVisibleProjects(currentUser, projects) : [];
   }, [projects, currentUser]);
 
   const canSeeActiveProject = visibleProjects.some(p => p.name === activeTab);
@@ -301,9 +294,9 @@ export default function App() {
     try {
         await StorageService.saveInspection(finalCard);
     } catch (e) {
-        const data = await StorageService.getInspections();
-        setInspections(data);
         alert("Error al guardar. Verifique permisos.");
+        const data = await StorageService.getInspections(currentUser, projects);
+        setInspections(data);
     }
   };
 
@@ -504,6 +497,24 @@ export default function App() {
                        El administrador del sistema debe autorizar tu ingreso.
                    </p>
                    <Button variant="secondary" onClick={handleLogout}>Cerrar Sesión</Button>
+               </div>
+          </div>
+      )
+  }
+
+  // Sin los datos reales no se muestra el tablero: guardar algo podría pisarlos
+  if (loadFailed) {
+      return (
+          <div className="h-screen w-full flex flex-col items-center justify-center bg-sky-50 text-slate-700 p-6">
+               <div className="bg-white p-8 rounded-xl shadow-lg max-w-md text-center border border-slate-200">
+                   <h2 className="text-xl font-bold text-slate-800 mb-2">No se pudieron cargar los datos</h2>
+                   <p className="text-sm text-slate-500 mb-6">
+                       Verifique su conexión. Si el problema sigue, consulte al administrador del sistema.
+                   </p>
+                   <div className="flex justify-center gap-2">
+                       <Button variant="secondary" onClick={handleLogout}>Cerrar Sesión</Button>
+                       <Button onClick={() => window.location.reload()}>Reintentar</Button>
+                   </div>
                </div>
           </div>
       )

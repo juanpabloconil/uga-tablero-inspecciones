@@ -1,0 +1,27 @@
+rules_version = '2';
+
+service firebase.storage {
+  match /b/{bucket}/o {
+
+    function userData() {
+      return firestore.get(/databases/(default)/documents/users/$(request.auth.uid)).data;
+    }
+
+    match /inspections/{inspectionId}/{fileName} {
+      allow get: if request.auth != null && userData().status == 'APPROVED';
+
+      // Cada adjunto tiene una ruta única, así que nunca hace falta reemplazar uno existente.
+      allow create: if request.auth != null
+        && resource == null
+        && userData().status == 'APPROVED'
+        && userData().role in ['OWNER', 'EDITOR']
+        && request.resource.size < 50 * 1024 * 1024;
+
+      allow delete: if request.auth != null
+        && userData().status == 'APPROVED'
+        && userData().role == 'OWNER';
+    }
+
+    // Todo lo demás queda bloqueado.
+  }
+}
