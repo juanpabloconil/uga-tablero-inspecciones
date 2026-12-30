@@ -29,10 +29,11 @@ export const UserBadge: React.FC<UserBadgeProps> = ({
     <div className="relative">
       <button 
         onClick={() => setIsOpen(!isOpen)}
-        className="flex items-center gap-2 hover:bg-slate-50 rounded-full p-1 pr-3 transition-colors border border-transparent hover:border-slate-200"
+        title={user.name}
+        className="flex items-center gap-2 hover:bg-slate-50 rounded-full p-1 sm:pr-3 transition-colors border border-transparent hover:border-slate-200"
       >
         <div className="relative">
-            <div className="w-8 h-8 bg-slate-800 text-white rounded-full flex items-center justify-center text-xs font-bold shadow-sm">
+            <div className="w-8 h-8 bg-sky-900 text-white rounded-full flex items-center justify-center text-xs font-bold shadow-sm">
             {user.avatarInitials}
             </div>
             {user.role === 'OWNER' && pendingRequestsCount > 0 && (
@@ -42,7 +43,7 @@ export const UserBadge: React.FC<UserBadgeProps> = ({
             )}
         </div>
         
-        <div className="flex flex-col items-start">
+        <div className="hidden sm:flex flex-col items-start whitespace-nowrap">
             <span className="text-xs font-semibold text-slate-700 leading-none mb-0.5">{user.name}</span>
             {getRoleBadge(user.role)}
         </div>

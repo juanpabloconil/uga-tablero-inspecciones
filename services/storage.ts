@@ -1,6 +1,8 @@
 import { InspectionCard, InspectionType, InspectionStatus, InspectionTypeConfig, User, UserRole, UserStatus, ProjectConfig } from '../types';
 import { db, isFirebaseConfigured } from './firebase';
-import { collection, getDocs, doc, setDoc, writeBatch, getDoc, updateDoc, deleteDoc } from 'firebase/firestore';
+import { todayISO } from '../utils/dates';
+import { getVisibleProjects } from '../utils/projects';
+import { collection, getDocs, doc, setDoc, writeBatch, getDoc, updateDoc, deleteDoc, query, where } from 'firebase/firestore';
 
 // CLAVES Y CONSTANTES
 const STORAGE_KEY = 'uga_inspections_data';
@@ -24,8 +26,8 @@ const SEED_DATA: InspectionCard[] = [
     type: InspectionType.HIDRICA,
     context: 'Proyecto PSJ',
     subContext: 'Valle de Lixiviación',
-    startDate: new Date().toISOString().split('T')[0],
-    endDate: new Date().toISOString().split('T')[0],
+    startDate: todayISO(),
+    endDate: todayISO(),
     status: InspectionStatus.REALIZADA,
     participants: 'UGA, Irrigación',
     observations: 'Caudal normal, turbidez baja.',
@@ -49,9 +51,15 @@ const SEED_TYPES: InspectionTypeConfig[] = [
 
 // Semilla actualizada a Objetos
 const SEED_PROJECTS: ProjectConfig[] = [
-    { name: 'Proyecto PSJ', members: [] }, // members vacio = accesible por todos (o logica legacy)
+    { name: 'Proyecto PSJ', members: [] }, // members vacío = visible solo para administradores
     { name: 'Distrito MDMO', members: [] }
 ];
+
+// Renombres de tipos: nombre anterior -> nombre nuevo
+export type TypeRenames = Record<string, string>;
+
+// Firestore admite hasta 500 escrituras por batch
+const MAX_BATCH_WRITES = 500;
 
 const DEFAULT_SETTINGS = {
     adminName: 'Director UGA',
@@ -72,7 +80,7 @@ const migrateProjects = (data: any[]): ProjectConfig[] => {
 
 // --- IMPLEMENTACIÓN LOCAL STORAGE (FALLBACK) ---
 const LocalStorageService = {
-    getInspections: async (): Promise<InspectionCard[]> => {
+    getInspections: async (_user: User, _projects: ProjectConfig[]): Promise<InspectionCard[]> => {
         const stored = localStorage.getItem(STORAGE_KEY);
         if (!stored) { localStorage.setItem(STORAGE_KEY, JSON.stringify(SEED_DATA)); return SEED_DATA; }
         const data = JSON.parse(stored);
@@ -109,11 +117,15 @@ const LocalStorageService = {
         if (!stored) return SEED_TYPES;
         return JSON.parse(stored);
     },
-    saveTypes: async (types: InspectionTypeConfig[]) => {
+    saveTypes: async (types: InspectionTypeConfig[], renames: TypeRenames = {}) => {
+        const cards: InspectionCard[] = JSON.parse(localStorage.getItem(STORAGE_KEY) || '[]');
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(
+            cards.map(c => ({ ...c, type: renames[c.type] ?? c.type }))
+        ));
         localStorage.setItem(TYPES_KEY, JSON.stringify(types));
     },
     // --- PROJECTS (Gestión de Pestañas) ---
-    getProjects: async (): Promise<ProjectConfig[]> => {
+    getProjects: async (_user: User): Promise<ProjectConfig[]> => {
         const stored = localStorage.getItem(PROJECTS_KEY);
         if (!stored) return SEED_PROJECTS;
         const parsed = JSON.parse(stored);
@@ -148,23 +160,19 @@ const LocalStorageService = {
 
 // --- IMPLEMENTACIÓN FIREBASE (CLOUD) ---
 const FirebaseService = {
-    getInspections: async (): Promise<InspectionCard[]> => {
+    getInspections: async (user: User, projects: ProjectConfig[]): Promise<InspectionCard[]> => {
         if (!db) return [];
         try {
-            const querySnapshot = await getDocs(collection(db, COLLECTION_INSPECTIONS));
-            
-            if (querySnapshot.empty) {
-                console.log("DB vacía, iniciando siembra de datos...");
-                const batch = writeBatch(db);
-                SEED_DATA.forEach(docData => {
-                    const docRef = doc(db, COLLECTION_INSPECTIONS, docData.id);
-                    batch.set(docRef, docData);
-                });
-                await batch.commit();
-                return SEED_DATA;
-            }
-            
-            return querySnapshot.docs.map(doc => {
+            // Las reglas de Firestore rechazan una consulta que pueda traer datos ajenos,
+            // así que quien no es administrador pide proyecto por proyecto.
+            const inspectionsRef = collection(db, COLLECTION_INSPECTIONS);
+            const snapshots = user.role === 'OWNER'
+                ? [await getDocs(inspectionsRef)]
+                : await Promise.all(getVisibleProjects(user, projects).map(p =>
+                    getDocs(query(inspectionsRef, where('context', '==', p.name)))
+                ));
+
+            return snapshots.flatMap(s => s.docs).map(doc => {
                 const data = doc.data() as InspectionCard;
                 return {
                     ...data,
@@ -217,22 +225,43 @@ const FirebaseService = {
 
             if (docSnap.exists()) {
                 return docSnap.data().types as InspectionTypeConfig[];
-            } else {
-                // Inicializar si no existe
-                await setDoc(docRef, { types: SEED_TYPES });
-                return SEED_TYPES;
             }
-        } catch (e) {
-            console.error("Error obteniendo tipos:", e);
             return SEED_TYPES;
+        } catch (e) {
+            // No devolver los valores de ejemplo: al guardar pisarían los reales
+            console.error("Error obteniendo tipos:", e);
+            throw e;
         }
     },
 
-    saveTypes: async (types: InspectionTypeConfig[]) => {
+    saveTypes: async (types: InspectionTypeConfig[], renames: TypeRenames = {}) => {
         if (!db) return;
         try {
-            const docRef = doc(db, COLLECTION_CONFIG, DOC_TYPES);
-            await setDoc(docRef, { types }, { merge: true });
+            // Buscamos todas las tarjetas afectadas antes de escribir, para que
+            // un intercambio de nombres (A -> B y B -> A) no las mezcle.
+            const inspectionsRef = collection(db, COLLECTION_INSPECTIONS);
+            const affected = (await Promise.all(
+                Object.entries(renames).map(async ([oldName, newName]) => {
+                    const snap = await getDocs(query(inspectionsRef, where('type', '==', oldName)));
+                    return snap.docs.map(d => ({ ref: d.ref, newName }));
+                })
+            )).flat();
+
+            // Solo se toca el campo `type`, para no pisar ediciones de otros usuarios.
+            // La configuración va en el primer batch, junto con las tarjetas.
+            let batch = writeBatch(db);
+            batch.set(doc(db, COLLECTION_CONFIG, DOC_TYPES), { types }, { merge: true });
+            let writes = 1;
+            for (const { ref, newName } of affected) {
+                if (writes === MAX_BATCH_WRITES) {
+                    await batch.commit();
+                    batch = writeBatch(db);
+                    writes = 0;
+                }
+                batch.update(ref, { type: newName });
+                writes++;
+            }
+            await batch.commit();
         } catch (e) {
             console.error("Error guardando tipos:", e);
             throw e;
@@ -240,23 +269,28 @@ const FirebaseService = {
     },
 
     // --- PROJECTS (Firestore Config) ---
-    getProjects: async (): Promise<ProjectConfig[]> => {
+    getProjects: async (user: User): Promise<ProjectConfig[]> => {
         if (!db) return SEED_PROJECTS;
         try {
             const docRef = doc(db, COLLECTION_CONFIG, DOC_PROJECTS);
             const docSnap = await getDoc(docRef);
 
             if (docSnap.exists()) {
-                const data = docSnap.data().projects;
-                return migrateProjects(data);
+                const data = docSnap.data();
+                const projects = migrateProjects(data.projects);
+                // Bases anteriores a las reglas de acceso: el administrador completa `access`
+                if (!data.access && user.role === 'OWNER') await FirebaseService.saveProjects(projects);
+                return projects;
+            } else if (user.role !== 'OWNER') {
+                return [];
             } else {
                 // Inicializar si no existe con la lista por defecto
-                await setDoc(docRef, { projects: SEED_PROJECTS });
+                await FirebaseService.saveProjects(SEED_PROJECTS);
                 return SEED_PROJECTS;
             }
         } catch (e) {
             console.error("Error obteniendo proyectos:", e);
-            return SEED_PROJECTS;
+            throw e;
         }
     },
 
@@ -264,7 +298,10 @@ const FirebaseService = {
         if (!db) return;
         try {
             const docRef = doc(db, COLLECTION_CONFIG, DOC_PROJECTS);
-            await setDoc(docRef, { projects }, { merge: true });
+            // `access` repite los miembros como mapa porque las reglas no pueden recorrer listas.
+            // Sin merge: así no quedan permisos de proyectos eliminados.
+            const access = Object.fromEntries(projects.map(p => [p.name, p.members ?? []]));
+            await setDoc(docRef, { projects, access });
         } catch (e) {
             console.error("Error guardando proyectos:", e);
             throw e;
@@ -280,14 +317,11 @@ const FirebaseService = {
 
             if (docSnap.exists()) {
                 return docSnap.data();
-            } else {
-                // Inicializar si no existe
-                await setDoc(docRef, DEFAULT_SETTINGS);
-                return DEFAULT_SETTINGS;
             }
+            return DEFAULT_SETTINGS;
         } catch (e) {
             console.error("Error obteniendo configuración:", e);
-            return DEFAULT_SETTINGS;
+            throw e;
         }
     },
 
@@ -314,17 +348,16 @@ const FirebaseService = {
             await updateDoc(userRef, { lastLogin: new Date().toISOString() });
             return userData;
         } else {
-            const usersSnapshot = await getDocs(collection(db, COLLECTION_USERS));
-            const isFirstUser = usersSnapshot.empty;
-
+            // Siempre entra pendiente y como lector: lo aprueba un administrador.
+            // El primer administrador se define a mano en la consola (ver README).
             const newUser: User = {
                 id: authUser.uid,
                 name: authUser.displayName || 'Usuario',
                 email: authUser.email || '',
-                role: isFirstUser ? 'OWNER' : 'VIEWER',
-                status: isFirstUser ? 'APPROVED' : 'PENDING',
+                role: 'VIEWER',
+                status: 'PENDING',
                 avatarInitials: (authUser.displayName || 'U').substring(0, 2).toUpperCase(),
-                photoURL: authUser.photoURL,
+                photoURL: authUser.photoURL ?? '',
                 lastLogin: new Date().toISOString()
             };
 

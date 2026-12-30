@@ -22,7 +22,9 @@ import { RequestAccessModal, AdminAccessModal } from './components/AccessModals'
 import { SettingsModal } from './components/SettingsModal';
 import { ProjectAccessModal } from './components/ProjectAccessModal';
 import { Button } from './components/ui/Button';
-import { StorageService } from './services/storage'; 
+import { STATUS_STYLES } from './utils/status';
+import { getVisibleProjects } from './utils/projects';
+import { StorageService, TypeRenames } from './services/storage'; 
 import { auth, provider, isFirebaseConfigured } from './services/firebase';
 import { signInWithPopup, signOut, onAuthStateChanged } from 'firebase/auth';
 
@@ -42,6 +44,13 @@ import {
   Users,
   Trash2
 } from 'lucide-react';
+
+const VIEW_OPTIONS: { mode: ViewMode; label: string; Icon: typeof LayoutGrid }[] = [
+  { mode: 'KANBAN', label: 'Tablero', Icon: LayoutGrid },
+  { mode: 'CALENDAR', label: 'Calendario', Icon: CalendarIcon },
+  { mode: 'GANTT', label: 'Cronograma', Icon: Clock },
+  { mode: 'TABLE', label: 'Tabla', Icon: List },
+];
 
 export default function App() {
   // --- AUTH STATE ---
@@ -92,6 +101,7 @@ export default function App() {
   // DATA STATE
   const [inspections, setInspections] = useState<InspectionCard[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [editingCard, setEditingCard] = useState<InspectionCard | null>(null);
 
   // Computed Permissions
@@ -139,17 +149,12 @@ export default function App() {
     const loadData = async () => {
         setIsLoadingData(true);
         try {
-            // @ts-ignore
-            const [data, types, settings, loadedProjects] = await Promise.all([
-                StorageService.getInspections(),
+            const [types, settings, loadedProjects] = await Promise.all([
                 StorageService.getTypes(),
-                // @ts-ignore
                 StorageService.getSettings(),
-                // @ts-ignore
-                StorageService.getProjects()
+                StorageService.getProjects(currentUser)
             ]);
             
-            setInspections(data);
             setInspectionTypes(types);
             
             if (settings) {
@@ -157,8 +162,8 @@ export default function App() {
                 setSystemSettings(settings);
             }
 
-            if (loadedProjects && Array.isArray(loadedProjects) && loadedProjects.length > 0) {
-                setProjects(loadedProjects);
+            setProjects(loadedProjects);
+            if (loadedProjects.length > 0) {
                 
                 // Si la pestaña actual no existe en la lista cargada (por nombre), cambiar a la primera
                 const activeExists = loadedProjects.some((p: ProjectConfig) => p.name === activeTab);
@@ -168,8 +173,11 @@ export default function App() {
                     setActiveTab(loadedProjects[0].name);
                 }
             }
+
+            setInspections(await StorageService.getInspections(currentUser, loadedProjects));
         } catch (error) {
             console.error("Error loading data:", error);
+            setLoadFailed(true);
         } finally {
             setIsLoadingData(false);
         }
@@ -181,31 +189,19 @@ export default function App() {
   // --- COMPUTED: VISIBLE PROJECTS ---
   // Filtramos qué proyectos puede ver el usuario actual
   const visibleProjects = useMemo(() => {
-      if (!currentUser) return [];
-      
-      // ADMIN/OWNER ve todo
-      if (currentUser.role === 'OWNER') return projects;
-
-      // Otros ven solo si son miembros explícitos
-      return projects.filter(p => {
-          // Backward compatibility: si members no existe o vacio, ¿que hacemos?
-          // Asumamos que si members existe, se respeta. Si no, quizas es público (legacy).
-          // Pero para ser estrictos con la nueva feature:
-          if (!p.members || p.members.length === 0) return true; // Legacy: Visible para todos si no hay restricciones
-          return p.members.includes(currentUser.id);
-      });
-
+      return currentUser ? getVisibleProjects(currentUser, projects) : [];
   }, [projects, currentUser]);
+
+  const canSeeActiveProject = visibleProjects.some(p => p.name === activeTab);
 
   // Efecto de seguridad: Si el usuario pierde acceso al tab activo, moverlo
   useEffect(() => {
       if (visibleProjects.length > 0) {
-          const canSeeActive = visibleProjects.some(p => p.name === activeTab);
-          if (!canSeeActive) {
+          if (!canSeeActiveProject) {
               setActiveTab(visibleProjects[0].name);
           }
       }
-  }, [visibleProjects, activeTab]);
+  }, [visibleProjects, canSeeActiveProject]);
 
 
   // --- ACTIONS ---
@@ -228,8 +224,9 @@ export default function App() {
   };
 
   const filteredInspections = useMemo(() => {
+    if (!canSeeActiveProject) return [];
     return inspections.filter(i => i.context === activeTab);
-  }, [inspections, activeTab]);
+  }, [inspections, activeTab, canSeeActiveProject]);
 
   const handleUpdateStatus = async (id: string, newStatus: InspectionStatus) => {
     if (!canEditGlobal || !currentUser) return;
@@ -263,24 +260,20 @@ export default function App() {
   const handleSaveCard = async (card: InspectionCard) => {
     if (!canEditGlobal || !currentUser) return;
     
-    const isNew = !card.id;
+    // No alcanza con mirar card.id: al adjuntar archivos, una inspección nueva ya trae ID.
+    const oldCard = inspections.find(c => c.id === card.id);
+    const isNew = !oldCard;
     let finalCard = { ...card };
 
-    if (!isNew) {
-        const oldCard = inspections.find(c => c.id === card.id);
-        if (oldCard) {
-            const historyUpdates: LogEntry[] = [];
-            if (historyUpdates.length === 0) {
-                 historyUpdates.push({
-                    date: new Date().toISOString(),
-                    user: currentUser.name,
-                    action: 'Editó la inspección'
-                });
-            }
-            finalCard.history = [...historyUpdates, ...oldCard.history];
-        }
+    if (oldCard) {
+        const historyEntry: LogEntry = {
+            date: new Date().toISOString(),
+            user: currentUser.name,
+            action: 'Editó la inspección'
+        };
+        finalCard.history = [historyEntry, ...oldCard.history];
     } else {
-        finalCard.id = Math.random().toString(36).substr(2, 9);
+        finalCard.id = card.id || Math.random().toString(36).substr(2, 9);
         finalCard.createdBy = currentUser.email;
         finalCard.history = [
             { 
@@ -301,9 +294,9 @@ export default function App() {
     try {
         await StorageService.saveInspection(finalCard);
     } catch (e) {
-        const data = await StorageService.getInspections();
-        setInspections(data);
         alert("Error al guardar. Verifique permisos.");
+        const data = await StorageService.getInspections(currentUser, projects);
+        setInspections(data);
     }
   };
 
@@ -424,8 +417,20 @@ export default function App() {
   };
 
   const handleSaveTypes = async (newTypes: InspectionTypeConfig[]) => {
-      setInspectionTypes(newTypes);
-      await StorageService.saveTypes(newTypes);
+      const renames: TypeRenames = {};
+      inspectionTypes.forEach(oldType => {
+          const newType = newTypes.find(t => t.id === oldType.id);
+          if (newType && newType.name !== oldType.name) renames[oldType.name] = newType.name;
+      });
+
+      try {
+          await StorageService.saveTypes(newTypes, renames);
+          setInspectionTypes(newTypes);
+          setInspections(prev => prev.map(c => renames[c.type] ? { ...c, type: renames[c.type] } : c));
+      } catch (e) {
+          console.error("Error saving types:", e);
+          alert("Error al guardar los tipos de inspección.");
+      }
   };
 
   const handleSaveSettings = async (newSettings: any) => {
@@ -497,6 +502,24 @@ export default function App() {
       )
   }
 
+  // Sin los datos reales no se muestra el tablero: guardar algo podría pisarlos
+  if (loadFailed) {
+      return (
+          <div className="h-screen w-full flex flex-col items-center justify-center bg-sky-50 text-slate-700 p-6">
+               <div className="bg-white p-8 rounded-xl shadow-lg max-w-md text-center border border-slate-200">
+                   <h2 className="text-xl font-bold text-slate-800 mb-2">No se pudieron cargar los datos</h2>
+                   <p className="text-sm text-slate-500 mb-6">
+                       Verifique su conexión. Si el problema sigue, consulte al administrador del sistema.
+                   </p>
+                   <div className="flex justify-center gap-2">
+                       <Button variant="secondary" onClick={handleLogout}>Cerrar Sesión</Button>
+                       <Button onClick={() => window.location.reload()}>Reintentar</Button>
+                   </div>
+               </div>
+          </div>
+      )
+  }
+
   return (
     <div className="h-screen w-full flex flex-col bg-sky-50 text-slate-800 font-sans">
       {!isFirebaseConfigured && (
@@ -505,22 +528,23 @@ export default function App() {
           </div>
       )}
       {/* HEADER */}
-      <header className="bg-white border-b border-sky-100 h-16 flex items-center justify-between px-6 shadow-sm z-20">
-        <div className="flex items-center gap-3">
-          <div className="w-8 h-8 bg-sky-900 rounded flex items-center justify-center text-white font-bold">
+      <header className="bg-white border-b border-sky-100 h-16 flex-shrink-0 flex items-center justify-between gap-3 px-4 sm:px-6 z-20">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="w-10 h-10 flex-shrink-0 bg-sky-900 rounded-lg flex items-center justify-center text-white text-xs font-bold tracking-wide">
             {systemSettings.orgName.substring(0,3)}
           </div>
-          <div>
-            <h1 className="text-sm font-bold text-slate-900 leading-none">Gestión de Inspecciones</h1>
-            <p className="text-[10px] text-slate-500 uppercase tracking-wide">Unidad de Gestión Ambiental</p>
+          <div className="min-w-0">
+            <h1 className="text-sm sm:text-base font-bold text-slate-900 leading-tight">Gestión de Inspecciones</h1>
+            <p className="hidden sm:block text-xs text-slate-500">Unidad de Gestión Ambiental</p>
           </div>
         </div>
 
-        <div className="flex items-center gap-4">
+        <div className="flex items-center gap-1 sm:gap-3 flex-shrink-0">
             {canManage && (
               <button 
                 onClick={() => setIsAdminAccessModalOpen(true)}
-                className="bg-blue-600 hover:bg-blue-700 text-white px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 shadow-sm transition-all hover:shadow-md"
+                className="border border-sky-200 bg-white hover:bg-sky-50 text-sky-800 px-2.5 sm:px-3 h-9 rounded-md text-sm font-medium flex items-center gap-2 transition-colors"
+                title="Compartir"
               >
                 <Share2 className="w-4 h-4" />
                 <span className="hidden sm:inline">Compartir</span>
@@ -547,7 +571,7 @@ export default function App() {
       </header>
 
       {/* SUB-HEADER / TABS & CONTROLS */}
-      <div className="bg-white/80 backdrop-blur-sm border-b border-sky-100 px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-4 shadow-sm z-10 sticky top-0">
+      <div className="bg-white/80 backdrop-blur-sm border-b border-sky-100 px-4 sm:px-6 py-3 flex flex-col md:flex-row md:items-center justify-between gap-3 z-10">
         <div className="flex items-center gap-2 overflow-hidden flex-1">
             <div className="flex items-center gap-1 p-1 bg-sky-100/50 rounded-lg overflow-x-auto max-w-full">
             {visibleProjects.map(project => (
@@ -594,19 +618,25 @@ export default function App() {
             )}
         </div>
 
-        <div className="flex items-center gap-3 self-end md:self-auto flex-shrink-0">
-          <div className="flex items-center border border-sky-200 rounded-md overflow-hidden bg-white">
-            <button onClick={() => setViewMode('KANBAN')} className={`p-2 hover:bg-sky-50 ${viewMode === 'KANBAN' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><LayoutGrid className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('CALENDAR')} className={`p-2 hover:bg-sky-50 ${viewMode === 'CALENDAR' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><CalendarIcon className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('GANTT')} className={`p-2 hover:bg-sky-50 ${viewMode === 'GANTT' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><Clock className="w-4 h-4" /></button>
-            <div className="w-px h-4 bg-sky-200"></div>
-            <button onClick={() => setViewMode('TABLE')} className={`p-2 hover:bg-sky-50 ${viewMode === 'TABLE' ? 'bg-sky-100 text-sky-700' : 'text-slate-500'}`}><List className="w-4 h-4" /></button>
+        <div className="flex items-center gap-3 justify-between md:justify-end flex-shrink-0">
+          <div className="flex items-center gap-0.5 p-0.5 border border-sky-200 rounded-md bg-white">
+            {VIEW_OPTIONS.map(({ mode, label, Icon }) => (
+                <button
+                    key={mode}
+                    onClick={() => setViewMode(mode)}
+                    title={label}
+                    aria-label={label}
+                    aria-pressed={viewMode === mode}
+                    className={`h-8 px-2.5 rounded flex items-center gap-1.5 text-xs font-medium transition-colors ${viewMode === mode ? 'bg-sky-100 text-sky-900' : 'text-slate-500 hover:bg-sky-50 hover:text-slate-700'}`}
+                >
+                    <Icon className="w-4 h-4" />
+                    <span className="hidden xl:inline">{label}</span>
+                </button>
+            ))}
           </div>
 
-          {canEditGlobal && (
-            <Button onClick={openNewModal} size="sm" className="gap-2 bg-sky-800 hover:bg-sky-700">
+          {canEditGlobal && canSeeActiveProject && (
+            <Button onClick={openNewModal} size="sm" className="gap-2 h-9 whitespace-nowrap">
                 <Plus className="w-4 h-4" />
                 Nueva Planificación
             </Button>
@@ -615,24 +645,19 @@ export default function App() {
       </div>
 
       {/* STATS BAR */}
-      <div className="px-6 py-2 bg-sky-50/50 border-b border-sky-100 flex gap-6 text-xs text-slate-500 overflow-x-auto">
-        <div className="flex items-center gap-1.5 whitespace-nowrap">
-            <ClipboardCheck className="w-3.5 h-3.5" />
-            Total Inspecciones: <span className="font-bold text-slate-700">{filteredInspections.length}</span>
+      <div className="px-4 sm:px-6 py-2.5 flex-shrink-0 flex items-center gap-2 text-xs text-slate-600 overflow-x-auto">
+        <div className="flex items-center gap-1.5 whitespace-nowrap pr-2">
+            <ClipboardCheck className="w-4 h-4 text-sky-700" />
+            <span className="font-bold text-slate-800">{filteredInspections.length}</span>
+            {filteredInspections.length === 1 ? 'inspección' : 'inspecciones'}
         </div>
-        <div className="w-px h-4 bg-sky-300/30"></div>
-        <div className="whitespace-nowrap">
-            Planificadas: <span className="font-bold text-blue-600">{filteredInspections.filter(i => i.status === InspectionStatus.PLANIFICADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Realizadas: <span className="font-bold text-emerald-600">{filteredInspections.filter(i => i.status === InspectionStatus.REALIZADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Observadas: <span className="font-bold text-red-600">{filteredInspections.filter(i => i.status === InspectionStatus.OBSERVADA).length}</span>
-        </div>
-        <div className="whitespace-nowrap">
-            Finalizadas: <span className="font-bold text-purple-600">{filteredInspections.filter(i => i.status === InspectionStatus.FINALIZADA).length}</span>
-        </div>
+        {Object.values(InspectionStatus).map(status => (
+            <div key={status} className="flex items-center gap-1.5 whitespace-nowrap px-2.5 py-1 rounded-full bg-white border border-slate-200">
+                <span className={`w-2 h-2 rounded-full ${STATUS_STYLES[status].solid}`} />
+                {STATUS_STYLES[status].plural}
+                <span className="font-bold text-slate-800">{filteredInspections.filter(i => i.status === status).length}</span>
+            </div>
+        ))}
       </div>
 
       {/* MAIN CONTENT AREA */}
@@ -645,8 +670,14 @@ export default function App() {
         ) : filteredInspections.length === 0 ? (
           <div className="h-full flex flex-col items-center justify-center text-slate-400">
             <FolderOpen className="w-12 h-12 mb-3 opacity-20" />
-            <p className="text-sm font-medium">No hay planificaciones en {activeTab}</p>
-            {canEditGlobal && (
+            <p className="text-sm font-medium">
+                {canSeeActiveProject
+                    ? `No hay planificaciones en ${activeTab}`
+                    : canManage
+                        ? 'Todavía no hay proyectos. Cree uno con el botón +.'
+                        : 'No tiene proyectos asignados. Solicite acceso al administrador.'}
+            </p>
+            {canEditGlobal && canSeeActiveProject && (
                 <Button variant="ghost" onClick={openNewModal} className="mt-2 text-indigo-600 hover:text-indigo-800 hover:bg-indigo-50">
                     Crear primera inspección
                 </Button>
@@ -706,7 +737,7 @@ export default function App() {
         canDelete={canManage}
         card={editingCard}
         defaultContext={activeTab}
-        projects={projects.map(p => p.name)}
+        projects={visibleProjects.map(p => p.name)}
         readOnly={isModalReadOnly}
         inspectionTypes={inspectionTypes} 
       />

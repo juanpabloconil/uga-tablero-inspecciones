@@ -4,6 +4,7 @@ import { Button } from './ui/Button';
 import { X, Lock, MapPin, Paperclip, File, Trash2, Download, History, User, Search, Loader2 } from 'lucide-react';
 import { getLocationLink } from '../services/geminiService';
 import { storage } from '../services/firebase';
+import { todayISO } from '../utils/dates';
 import { ref, uploadBytes, getDownloadURL } from 'firebase/storage';
 
 interface EditModalProps {
@@ -34,9 +35,11 @@ export const EditModal: React.FC<EditModalProps> = ({
   const [formData, setFormData] = useState<Partial<InspectionCard>>({});
   const [isLocating, setIsLocating] = useState(false);
   const [isUploading, setIsUploading] = useState(false); // Estado para el spinner de carga
+  const [formError, setFormError] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    setFormError('');
     if (card) {
       setFormData(card);
     } else {
@@ -47,8 +50,8 @@ export const EditModal: React.FC<EditModalProps> = ({
         type: defaultType,
         context: defaultContext,
         status: InspectionStatus.PLANIFICADA,
-        startDate: new Date().toISOString().split('T')[0],
-        endDate: new Date().toISOString().split('T')[0],
+        startDate: todayISO(),
+        endDate: todayISO(),
         participants: '',
         observations: '',
         additionalNotes: '',
@@ -65,6 +68,7 @@ export const EditModal: React.FC<EditModalProps> = ({
 
   const handleChange = (field: keyof InspectionCard, value: any) => {
     if (readOnly) return;
+    setFormError('');
     setFormData(prev => ({ ...prev, [field]: value }));
   };
 
@@ -92,8 +96,10 @@ export const EditModal: React.FC<EditModalProps> = ({
         for (let i = 0; i < e.target.files.length; i++) {
             const file = e.target.files[i];
             
-            // Referencia a Storage: inspecciones/{ID}/{nombre_archivo}
-            const storageRef = ref(storage, `inspections/${inspectionId}/${file.name}`);
+            const attachmentId = Math.random().toString(36).substr(2, 9);
+            
+            // El ID en la ruta evita que un archivo pise a otro con el mismo nombre
+            const storageRef = ref(storage, `inspections/${inspectionId}/${attachmentId}-${file.name}`);
             
             // Subir archivo
             await uploadBytes(storageRef, file);
@@ -102,7 +108,7 @@ export const EditModal: React.FC<EditModalProps> = ({
             const url = await getDownloadURL(storageRef);
 
             newAttachments.push({
-                id: Math.random().toString(36).substr(2, 9),
+                id: attachmentId,
                 name: file.name,
                 size: file.size,
                 type: file.type || 'application/octet-stream',
@@ -154,10 +160,23 @@ export const EditModal: React.FC<EditModalProps> = ({
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     if (readOnly) return;
-    if (formData.title && formData.startDate) {
-      onSave(formData as InspectionCard);
-      onClose();
+
+    const title = formData.title?.trim();
+    if (!title) {
+      setFormError('Ingrese un título para la inspección.');
+      return;
     }
+    if (!formData.startDate || !formData.endDate) {
+      setFormError('Ingrese las fechas de inicio y de fin.');
+      return;
+    }
+    if (formData.endDate < formData.startDate) {
+      setFormError('La fecha de fin no puede ser anterior a la de inicio.');
+      return;
+    }
+
+    onSave({ ...formData, title } as InspectionCard);
+    onClose();
   };
 
   return (
@@ -174,7 +193,8 @@ export const EditModal: React.FC<EditModalProps> = ({
                   </span>
               )}
           </div>
-          <button onClick={onClose} className="text-slate-500 hover:text-slate-800">
+          {/* Bloqueado durante la subida: si se abre otra inspección, los archivos terminarían en ella */}
+          <button onClick={onClose} disabled={isUploading} aria-label="Cerrar" className="text-slate-500 hover:text-slate-800 disabled:opacity-40">
             <X className="w-5 h-5" />
           </button>
         </div>
@@ -447,12 +467,17 @@ export const EditModal: React.FC<EditModalProps> = ({
           </fieldset>
         </form>
 
+        {formError && (
+            <p role="alert" className="px-4 py-2 text-sm text-red-700 bg-red-50 border-t border-red-200">{formError}</p>
+        )}
+
         <div className="p-4 border-t border-slate-200 bg-slate-50 flex justify-between items-center">
           <div>
             {canDelete && card?.id && onDelete && (
                 <Button 
                     variant="danger" 
                     onClick={() => onDelete(card.id)} 
+                    disabled={isUploading}
                     className="flex items-center gap-2 px-3 bg-red-100 text-red-700 border border-red-200 hover:bg-red-200"
                     title="Eliminar Planificación"
                 >

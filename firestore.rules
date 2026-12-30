@@ -1,0 +1,63 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // --- Quién es el usuario (se lee de su ficha en /users) ---
+    function userData() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data;
+    }
+    function isApproved() {
+      return request.auth != null && userData().status == 'APPROVED';
+    }
+    function isOwner() {
+      return isApproved() && userData().role == 'OWNER';
+    }
+    function isEditor() {
+      return isApproved() && userData().role == 'EDITOR';
+    }
+    // `access` = { nombre del proyecto: [uid, ...] }. Lo escribe la app al guardar proyectos.
+    function isMember(project) {
+      return request.auth.uid in
+        get(/databases/$(database)/documents/config/projects_list).data.access[project];
+    }
+
+    match /users/{uid} {
+      allow get: if request.auth != null && (request.auth.uid == uid || isOwner());
+      allow list: if isOwner();
+
+      // Al ingresar por primera vez, cada uno crea su ficha: siempre pendiente y como lector.
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.id == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.role == 'VIEWER'
+        && request.resource.data.status == 'PENDING';
+
+      // Cada uno actualiza solo su último ingreso. El administrador cambia rol y estado
+      // de los demás, pero no los suyos, para no quedarse afuera por error.
+      allow update: if request.auth != null && (
+        (request.auth.uid == uid
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['lastLogin']))
+        || (request.auth.uid != uid && isOwner()
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['role', 'status']))
+      );
+    }
+
+    match /config/{document} {
+      allow read: if isApproved();
+      allow write: if isOwner();
+    }
+
+    match /inspections/{id} {
+      allow read: if isOwner() || (isApproved() && isMember(resource.data.context));
+      allow create: if isOwner() || (isEditor() && isMember(request.resource.data.context));
+      allow update: if isOwner() || (isEditor()
+        && isMember(resource.data.context)
+        && isMember(request.resource.data.context));
+      allow delete: if isOwner();
+    }
+
+    // Todo lo demás queda bloqueado.
+  }
+}

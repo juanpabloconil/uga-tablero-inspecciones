@@ -1,17 +1,10 @@
 import React from 'react';
 import { InspectionStatus } from '../../types';
+import { STATUS_STYLES } from '../../utils/status';
 
 export const StatusBadge: React.FC<{ status: InspectionStatus }> = ({ status }) => {
-  const styles = {
-    [InspectionStatus.PLANIFICADA]: "bg-blue-100 text-blue-800 border-blue-200",
-    [InspectionStatus.EN_CURSO]: "bg-amber-100 text-amber-800 border-amber-200",
-    [InspectionStatus.REALIZADA]: "bg-emerald-100 text-emerald-800 border-emerald-200",
-    [InspectionStatus.OBSERVADA]: "bg-red-100 text-red-800 border-red-200",
-    [InspectionStatus.FINALIZADA]: "bg-purple-100 text-purple-800 border-purple-200",
-  };
-
   return (
-    <span className={`px-2 py-0.5 rounded text-[10px] uppercase font-bold tracking-wide border ${styles[status] || "bg-slate-100 text-slate-800 border-slate-200"}`}>
+    <span className={`px-2 py-0.5 rounded whitespace-nowrap text-[10px] uppercase font-bold tracking-wide border ${STATUS_STYLES[status]?.badge || "bg-slate-100 text-slate-800 border-slate-200"}`}>
       {status}
     </span>
   );

@@ -227,7 +227,16 @@ export const AdminAccessModal: React.FC<AdminAccessModalProps> = ({ isOpen, onCl
                                 {u.role === 'OWNER' ? (
                                     <span className="text-xs text-slate-400 px-3 py-1">Propietario</span>
                                 ) : (
-                                    <div className="relative group/select">
+                                    <div className="relative group/select flex items-center gap-2">
+                                        {u.status === 'PENDING' && (
+                                            <button
+                                                onClick={() => handleChangeRole(u.id, u.role)}
+                                                title={`Aprobar a ${u.name}`}
+                                                className="text-xs font-medium text-amber-800 bg-amber-100 hover:bg-amber-200 px-2.5 py-1.5 rounded"
+                                            >
+                                                Pendiente · Aprobar
+                                            </button>
+                                        )}
                                         <select 
                                             value={u.role}
                                             onChange={(e) => {

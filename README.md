@@ -70,6 +70,16 @@ GEMINI_API_KEY=tu_clave_gemini
 
 ---
 
+## Seguridad
+
+Los permisos se aplican en Firebase con `firestore.rules` y `storage.rules`. Se publican desde la consola (pestaña **Reglas** de Firestore y de Storage) o con `firebase deploy --only firestore:rules,storage`.
+
+- Todo usuario nuevo entra como lector pendiente, hasta que un administrador lo aprueba.
+- Editores y lectores acceden solo a los proyectos donde son miembros.
+- En una instalación nueva, el primer administrador se define a mano: después de su primer ingreso, cambiar en su ficha de `users` los campos `role` a `OWNER` y `status` a `APPROVED`.
+
+---
+
 ## Contexto institucional
 
 Este tablero es parte del esfuerzo de la **Subsecretaría de Ambiente** de transformar la fiscalización ambiental y minera de Mendoza mediante herramientas digitales. La información gestionada por esta app alimenta el registro público de inspecciones del Portal de Fiscalización y Transparencia.
